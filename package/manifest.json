@@ -1,0 +1,7 @@
+{
+  "alias": "library-regulations",
+  "name": "Quy định & Hướng dẫn",
+  "icon": "BookOpen",
+  "hasFrontendOnly": true,
+  "supported_languages": ["vi", "en"]
+}
