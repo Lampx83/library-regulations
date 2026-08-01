@@ -21,26 +21,95 @@ function normalize(s: string): string {
   return s.normalize("NFC").toLowerCase()
 }
 
-// Nhận diện dòng tiêu đề (mục): bắt đầu bằng "1.", "I.", hoặc IN HOA ngắn.
-function isHeading(line: string): boolean {
-  if (line.length > 100) return false
-  if (/^(\d+(\.\d+)*\.?|[IVXLC]+\.)\s+\S/.test(line)) return true
-  const letters = line.replace(/[^A-Za-zÀ-ỹĐđ]/g, "")
-  if (letters.length >= 6 && letters === letters.toUpperCase()) return true
-  return false
+function isAllCaps(s: string): boolean {
+  const letters = s.replace(/[^A-Za-zÀ-ỹĐđ]/g, "")
+  return letters.length >= 6 && letters === letters.toUpperCase()
 }
 
-function highlight(text: string, q: string): React.ReactNode {
+// Nhãn thường gặp (để tách dòng khi dính liền). KHÔNG để nhãn là con của nhãn khác
+// (vd bỏ "Điện thoại" vì là con của "Số điện thoại") để tránh tách sai.
+const LABELS = "Địa chỉ|Số điện thoại|Email|E-mail|Website|Fax|Hotline|Giờ mở cửa|Thời gian|Ghi chú|Lưu ý"
+const TOKEN_RE = /^(https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.-]+)(\s+)(.+)$/s // token(URL/email) + phần còn lại
+
+type Block =
+  | { kind: "heading"; text: string }
+  | { kind: "step"; num: string; text: string }
+  | { kind: "label"; label: string; value: string }
+  | { kind: "para"; text: string }
+
+// Giữ xuống dòng gốc; tách thêm trước mục đánh số & nhãn khi văn bản bị dính liền.
+function parseDoc(body: string): Block[] {
+  let t = body.replace(/\r/g, "")
+  t = t.replace(new RegExp(`([^\\n])\\s+(?=\\d{1,2}\\.\\s+[A-ZÀ-Ỹ"“])`, "g"), "$1\n") // trước "N. Chữ hoa"
+  t = t.replace(new RegExp(`([^\\n])\\s+(?=(?:${LABELS})\\s*:)`, "gi"), "$1\n") // trước "Nhãn:"
+  const lines = t.split("\n").map((l) => l.replace(/\s{2,}/g, " ").trim()).filter(Boolean)
+  const blocks: Block[] = []
+  for (const line of lines) {
+    let m: RegExpMatchArray | null
+    if ((m = line.match(/^(\d{1,2}(?:\.\d+)*)\.\s+(.*)$/))) {
+      const rest = m[2].trim()
+      // Mục ngắn, không kết bằng dấu câu → coi như tiêu đề mục; còn lại là bước.
+      if (rest.length <= 60 && !/[.:;]$/.test(rest)) blocks.push({ kind: "heading", text: `${m[1]}. ${rest}` })
+      else blocks.push({ kind: "step", num: `${m[1]}.`, text: rest })
+      continue
+    }
+    if (/^[IVXLC]+\.\s+/.test(line) || (isAllCaps(line) && line.length < 80 && !line.includes(":"))) {
+      blocks.push({ kind: "heading", text: line })
+      continue
+    }
+    if ((m = line.match(/^([^:]{2,28}):\s*(\S.*)$/)) && m[1].trim().split(/\s+/).length <= 5) {
+      const label = m[1].trim()
+      let value = m[2].trim()
+      // Nếu value = URL/email rồi dính cả đoạn văn phía sau → chỉ giữ token, phần văn tách thành đoạn riêng.
+      const tok = value.match(TOKEN_RE)
+      if (tok) {
+        value = tok[1]
+        blocks.push({ kind: "label", label, value })
+        blocks.push({ kind: "para", text: tok[3].trim() })
+      } else {
+        blocks.push({ kind: "label", label, value })
+      }
+      continue
+    }
+    blocks.push({ kind: "para", text: line })
+  }
+  return blocks
+}
+
+const URL_RE = /(https?:\/\/[^\s]+|www\.[^\s]+|[\w.+-]+@[\w-]+\.[\w.-]+)/g
+
+// Linkify URL/email + highlight từ khóa tìm kiếm.
+function renderInline(text: string, q: string): React.ReactNode {
+  const segs = text.split(URL_RE)
+  return segs.map((seg, i) => {
+    if (i % 2 === 1) {
+      const href = seg.includes("@") && !seg.startsWith("http") ? `mailto:${seg}` : seg.startsWith("http") ? seg : `https://${seg}`
+      return (
+        <a
+          key={i}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all font-medium text-brand hover:underline"
+        >
+          {seg}
+        </a>
+      )
+    }
+    return <span key={i}>{highlightText(seg, q)}</span>
+  })
+}
+
+function highlightText(text: string, q: string): React.ReactNode {
   if (!q.trim()) return text
-  const nq = q.trim()
-  const re = new RegExp(nq.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")
+  const re = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")
   const parts: React.ReactNode[] = []
   let last = 0
   let m: RegExpExecArray | null
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) parts.push(text.slice(last, m.index))
     parts.push(
-      <mark key={parts.length} className="rounded bg-brand/20 px-0.5">
+      <mark key={parts.length} className="rounded bg-brand/25 px-0.5 text-inherit">
         {m[0]}
       </mark>
     )
@@ -51,28 +120,40 @@ function highlight(text: string, q: string): React.ReactNode {
   return parts.length ? <>{parts}</> : text
 }
 
-// Text từ Word→chunk mất ngắt đoạn → tách lại thành khối: ngắt trước mục đánh số (1. / 2.1.)
-// và trước tiêu đề IN HOA, để dễ đọc thay vì một khối chữ liền.
-function splitBlocks(body: string): string[] {
-  let t = body.replace(/\r/g, "").replace(/\n+/g, " ").replace(/\s{2,}/g, " ")
-  t = t.replace(/\s(?=\d+(?:\.\d+)*\.\s+[A-ZÀ-Ỹ])/g, "\n") // trước "1. Chữ hoa"
-  t = t.replace(/\s(?=[IVXLC]+\.\s+[A-ZÀ-Ỹ])/g, "\n") // trước "II. Chữ hoa"
-  return t.split("\n").map((l) => l.trim()).filter(Boolean)
-}
-
 function DocBody({ body, q }: { body: string; q: string }) {
-  const lines = useMemo(() => splitBlocks(body), [body])
+  const blocks = useMemo(() => parseDoc(body), [body])
   return (
-    <div className="space-y-2.5 leading-relaxed text-[15px] text-stone-700 dark:text-stone-200">
-      {lines.map((line, i) =>
-        isHeading(line) ? (
-          <h3 key={i} className="pt-3 text-base font-semibold text-stone-900 dark:text-stone-50">
-            {highlight(line, q)}
-          </h3>
-        ) : (
-          <p key={i}>{highlight(line, q)}</p>
+    <div className="max-w-[70ch] text-[15px] leading-7 text-stone-700 dark:text-stone-200">
+      {blocks.map((b, i) => {
+        if (b.kind === "heading")
+          return (
+            <h3
+              key={i}
+              className="mb-2 mt-6 border-l-[3px] border-brand pl-3 text-[17px] font-semibold text-stone-900 first:mt-0 dark:text-stone-50"
+            >
+              {renderInline(b.text, q)}
+            </h3>
+          )
+        if (b.kind === "step")
+          return (
+            <div key={i} className="mb-2.5 flex gap-2.5">
+              <span className="mt-px shrink-0 font-semibold text-brand">{b.num}</span>
+              <p className="min-w-0">{renderInline(b.text, q)}</p>
+            </div>
+          )
+        if (b.kind === "label")
+          return (
+            <p key={i} className="mb-1.5">
+              <span className="font-medium text-stone-500 dark:text-stone-400">{b.label}: </span>
+              {renderInline(b.value, q)}
+            </p>
+          )
+        return (
+          <p key={i} className="mb-2.5">
+            {renderInline(b.text, q)}
+          </p>
         )
-      )}
+      })}
     </div>
   )
 }
