@@ -65,15 +65,33 @@ function parseDoc(body: string): Block[] {
       if (tok) {
         value = tok[1]
         blocks.push({ kind: "label", label, value })
-        blocks.push({ kind: "para", text: tok[3].trim() })
+        for (const seg of splitLongPara(tok[3].trim())) blocks.push({ kind: "para", text: seg })
       } else {
         blocks.push({ kind: "label", label, value })
       }
       continue
     }
-    blocks.push({ kind: "para", text: line })
+    for (const seg of splitLongPara(line)) blocks.push({ kind: "para", text: seg })
   }
   return blocks
+}
+
+// Đoạn văn dài liền mạch (mất ngắt đoạn khi trích Word) → tách theo câu thành các đoạn ~2-3 câu.
+function splitLongPara(text: string): string[] {
+  if (text.length <= 320) return [text]
+  const sentences = text.match(/[^.!?…]+[.!?…]+["”)\]]?(?:\s+|$)/g)
+  if (!sentences || sentences.length < 2) return [text]
+  const out: string[] = []
+  let buf = ""
+  for (const s of sentences) {
+    buf += s
+    if (buf.length >= 260) {
+      out.push(buf.trim())
+      buf = ""
+    }
+  }
+  if (buf.trim()) out.push(buf.trim())
+  return out
 }
 
 const URL_RE = /(https?:\/\/[^\s]+|www\.[^\s]+|[\w.+-]+@[\w-]+\.[\w.-]+)/g
@@ -120,39 +138,72 @@ function highlightText(text: string, q: string): React.ReactNode {
   return parts.length ? <>{parts}</> : text
 }
 
+// Gom các block liền kề cùng "label" thành 1 cụm để render dạng thẻ thông tin liên hệ.
+type Group = { kind: "labels"; items: Extract<Block, { kind: "label" }>[] } | { kind: "block"; block: Block }
+function groupBlocks(blocks: Block[]): Group[] {
+  const out: Group[] = []
+  let i = 0
+  while (i < blocks.length) {
+    if (blocks[i].kind === "label") {
+      const items: Extract<Block, { kind: "label" }>[] = []
+      while (i < blocks.length && blocks[i].kind === "label") {
+        items.push(blocks[i] as Extract<Block, { kind: "label" }>)
+        i++
+      }
+      out.push({ kind: "labels", items })
+    } else {
+      out.push({ kind: "block", block: blocks[i] })
+      i++
+    }
+  }
+  return out
+}
+
 function DocBody({ body, q }: { body: string; q: string }) {
-  const blocks = useMemo(() => parseDoc(body), [body])
+  const groups = useMemo(() => groupBlocks(parseDoc(body)), [body])
   return (
-    <div className="max-w-[70ch] text-[15px] leading-7 text-stone-700 dark:text-stone-200">
-      {blocks.map((b, i) => {
+    <div className="max-w-[68ch] text-[15.5px] leading-[1.75] text-stone-700 dark:text-stone-200">
+      {groups.map((g, i) => {
+        if (g.kind === "labels")
+          return (
+            <dl
+              key={i}
+              className="my-4 grid gap-x-4 gap-y-2 rounded-xl border border-stone-200 bg-stone-50/70 p-4 dark:border-stone-700 dark:bg-stone-900/40 sm:grid-cols-[max-content_1fr]"
+            >
+              {g.items.map((it, j) => (
+                <div key={j} className="contents">
+                  <dt className="font-medium text-stone-500 dark:text-stone-400">{it.label}</dt>
+                  <dd className="text-stone-700 dark:text-stone-200">{renderInline(it.value, q)}</dd>
+                </div>
+              ))}
+            </dl>
+          )
+        const b = g.block
         if (b.kind === "heading")
           return (
             <h3
               key={i}
-              className="mb-2 mt-6 border-l-[3px] border-brand pl-3 text-[17px] font-semibold text-stone-900 first:mt-0 dark:text-stone-50"
+              className="mb-2.5 mt-7 border-l-[3px] border-brand pl-3 text-[17px] font-semibold leading-snug text-stone-900 first:mt-0 dark:text-stone-50"
             >
               {renderInline(b.text, q)}
             </h3>
           )
         if (b.kind === "step")
           return (
-            <div key={i} className="mb-2.5 flex gap-2.5">
-              <span className="mt-px shrink-0 font-semibold text-brand">{b.num}</span>
-              <p className="min-w-0">{renderInline(b.text, q)}</p>
+            <div key={i} className="mb-3 flex gap-3">
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand/10 text-[13px] font-semibold text-brand">
+                {b.num.replace(".", "")}
+              </span>
+              <p className="min-w-0 pt-0.5">{renderInline(b.text, q)}</p>
             </div>
           )
-        if (b.kind === "label")
+        if (b.kind === "para")
           return (
-            <p key={i} className="mb-1.5">
-              <span className="font-medium text-stone-500 dark:text-stone-400">{b.label}: </span>
-              {renderInline(b.value, q)}
+            <p key={i} className="mb-3.5">
+              {renderInline(b.text, q)}
             </p>
           )
-        return (
-          <p key={i} className="mb-2.5">
-            {renderInline(b.text, q)}
-          </p>
-        )
+        return null
       })}
     </div>
   )
