@@ -162,7 +162,7 @@ function groupBlocks(blocks: Block[]): Group[] {
 function DocBody({ body, q }: { body: string; q: string }) {
   const groups = useMemo(() => groupBlocks(parseDoc(body)), [body])
   return (
-    <div className="max-w-[68ch] text-[15.5px] leading-[1.75] text-stone-700 dark:text-stone-200">
+    <div className="max-w-[80ch] text-[15.5px] leading-[1.75] text-stone-700 dark:text-stone-200">
       {groups.map((g, i) => {
         if (g.kind === "labels")
           return (
@@ -252,7 +252,7 @@ export default function App() {
   }, [activeId])
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-5 text-stone-800 dark:text-stone-100">
+    <div className="w-full px-4 py-5 sm:px-6 lg:px-8 text-stone-800 dark:text-stone-100">
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
