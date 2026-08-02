@@ -1,8 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from "react"
-import { BookOpen, Building2, FileCheck2, Search, FileText, MessageCircleQuestion, X, Printer } from "lucide-react"
+import { BookOpen, Building2, FileCheck2, Search, FileText, ListChecks, MessageCircleQuestion, X, Printer } from "lucide-react"
 import { DOCS, type RegDoc } from "./content"
 
-const ICONS: Record<string, typeof FileText> = { BookOpen, Building2, FileCheck2, Search, FileText }
+const ICONS: Record<string, typeof FileText> = { BookOpen, Building2, FileCheck2, Search, FileText, ListChecks }
 
 // Đường tới trợ lý hỏi–đáp "Quy định hướng dẫn" (cùng instance Library). Mở ở tab Portal (thoát iframe).
 const ASSISTANT_URL = "/library/assistants/library_regulation"
