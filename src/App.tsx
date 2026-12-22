@@ -57,7 +57,8 @@ function parseDoc(body: string): Block[] {
       blocks.push({ kind: "heading", text: line })
       continue
     }
-    if ((m = line.match(/^([^:]{2,28}):\s*(\S.*)$/)) && m[1].trim().split(/\s+/).length <= 5) {
+    // "Đăng nhập https://…" không phải nhãn: dấu hai chấm thuộc về đường dẫn
+    if ((m = line.match(/^([^:]{2,28}):(?!\/\/)\s*(\S.*)$/)) && m[1].trim().split(/\s+/).length <= 5) {
       const label = m[1].trim()
       let value = m[2].trim()
       // Nếu value = URL/email rồi dính cả đoạn văn phía sau → chỉ giữ token, phần văn tách thành đoạn riêng.
@@ -94,7 +95,8 @@ function splitLongPara(text: string): string[] {
   return out
 }
 
-const URL_RE = /(https?:\/\/[^\s]+|www\.[^\s]+|[\w.+-]+@[\w-]+\.[\w.-]+)/g
+// Không lấy dấu câu đứng cuối vào đường dẫn: "(https://…),"
+const URL_RE = /(https?:\/\/[^\s]*[^\s.,;:!?)»”]|www\.[^\s]*[^\s.,;:!?)»”]|(?<![\p{L}\p{N}])[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/gu
 
 // Linkify URL/email + highlight từ khóa tìm kiếm.
 function renderInline(text: string, q: string): React.ReactNode {
