@@ -258,7 +258,7 @@ export default function App() {
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 place-items-center rounded-xl bg-brand/10 text-brand">
+          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">
             <BookOpen className="h-6 w-6" />
           </div>
           <div>
